@@ -11,16 +11,18 @@
   main{max-width:640px;margin:auto;padding:12px}
   .card{background:#fff;border-radius:14px;padding:14px;margin-bottom:14px;box-shadow:0 2px 6px #0001}
   h2{margin:0 0 10px;font-size:1.1rem}
+  h3{margin:12px 0 4px;font-size:.95rem;color:#2f6f4f}
   input,select,button{font-size:1rem;padding:12px;border-radius:10px;border:1px solid #ccc;width:100%;margin-bottom:8px}
   button{background:#2f6f4f;color:#fff;border:none;font-weight:600;cursor:pointer}
   button.sec{background:#888}
   button.red{background:#c0392b}
   .row{display:flex;gap:8px}
   .row>*{flex:1}
-  #respuesta{font-size:1.2rem;font-weight:700;margin-top:6px}
+  #respuesta{font-size:1.1rem;font-weight:700;margin-top:6px}
   .si{color:#1e7e34}.no{color:#c0392b}
   .item{display:flex;align-items:center;gap:8px;padding:10px 0;border-bottom:1px solid #eee}
   .item:last-child{border:none}
+  .ico{font-size:1.6rem}
   .info{flex:1}
   .nombre{font-weight:700}
   .meta{font-size:.8rem;color:#666}
@@ -29,10 +31,15 @@
   .qty span{min-width:28px;text-align:center;font-weight:700;font-size:1.1rem}
   .vence{color:#e67e22;font-weight:700}
   .vencido{color:#c0392b;font-weight:700}
-  .tabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px}
-  .tabs button{width:auto;flex:1;padding:8px;margin:0;background:#ddd;color:#333;font-size:.85rem}
+  .tabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px}
+  .tabs button{width:auto;flex:none;padding:8px 10px;margin:0;background:#ddd;color:#333;font-size:.85rem}
   .tabs button.on{background:#2f6f4f;color:#fff}
   .del{background:none;color:#c0392b;width:auto;padding:4px 8px;margin:0;font-size:1.1rem}
+  .chk{display:flex;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid #eee;cursor:pointer}
+  .chk input{width:26px;height:26px;margin:0;flex:none}
+  .chk.hecho .nombre{text-decoration:line-through;color:#999}
+  .chk.hecho{opacity:.6}
+  .sug{background:#e8f3ec;color:#2f6f4f;border-radius:8px;padding:2px 8px;font-size:.8rem;font-weight:700}
 </style>
 </head>
 <body>
@@ -48,11 +55,18 @@
   <div class="card">
     <h2>🛒 Lista de compras</h2>
     <div id="compras"></div>
+    <div class="row" style="margin-top:10px">
+      <input id="extra" placeholder="Agregar algo extra (pilas, regalo...)">
+      <button style="flex:0 0 90px" onclick="agregarExtra()">Añadir</button>
+    </div>
+    <button onclick="yaCompre()">✅ Ya compré lo marcado</button>
+    <button class="sec" onclick="copiarLista()">📋 Copiar lista</button>
   </div>
 
   <div class="card">
     <h2>➕ Agregar producto</h2>
     <input id="nombre" placeholder="Nombre (ej. Arroz)">
+    <select id="categoria"></select>
     <div class="row">
       <input id="cantidad" type="number" min="0" placeholder="Cantidad" value="1">
       <input id="minimo" type="number" min="0" placeholder="Mínimo" value="1">
@@ -70,7 +84,10 @@
 
   <div class="card">
     <h2>📦 Lo que tengo</h2>
-    <div class="tabs" id="tabs"></div>
+    <div class="meta">Lugar</div>
+    <div class="tabs" id="tabsLugar"></div>
+    <div class="meta">Categoría</div>
+    <div class="tabs" id="tabsCat"></div>
     <div id="lista"></div>
   </div>
 
@@ -82,18 +99,38 @@
 </main>
 
 <script>
-  let items = JSON.parse(localStorage.getItem('inventario') || '[]');
-  let filtro = 'Todos';
+  const CATS = {
+    'Lácteos':'🥛','Carnes':'🥩','Frutas y verduras':'🥬','Granos y pastas':'🍚',
+    'Enlatados':'🥫','Snacks':'🍪','Condimentos':'🧂','Bebidas':'🥤','Limpieza':'🧼','Otros':'📦'
+  };
   const lugares = ['Todos','Alacena','Refrigerador','Congelador','Cocina'];
 
-  const guardar = () => { localStorage.setItem('inventario', JSON.stringify(items)); render(); };
+  let items  = JSON.parse(localStorage.getItem('inventario') || '[]');
+  let extras = JSON.parse(localStorage.getItem('extras') || '[]');
+  let marcados = JSON.parse(localStorage.getItem('marcados') || '[]');
+  let fLugar = 'Todos', fCat = 'Todas';
+
+  // Migración de datos antiguos sin categoría
+  items.forEach(i => { if(!i.categoria) i.categoria = 'Otros'; });
+
+  const guardar = () => {
+    localStorage.setItem('inventario', JSON.stringify(items));
+    localStorage.setItem('extras', JSON.stringify(extras));
+    localStorage.setItem('marcados', JSON.stringify(marcados));
+    render();
+  };
   const norm = s => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');
+  const icono = c => CATS[c] || '📦';
+
+  document.getElementById('categoria').innerHTML =
+    Object.keys(CATS).map(c => `<option value="${c}">${CATS[c]} ${c}</option>`).join('');
 
   function agregar(){
     const nombre = document.getElementById('nombre').value.trim();
     if(!nombre) return alert('Escribe un nombre');
-    const existente = items.find(i => norm(i.nombre)===norm(nombre) && i.lugar===document.getElementById('lugar').value);
+    const lugar = document.getElementById('lugar').value;
     const cant = +document.getElementById('cantidad').value || 0;
+    const existente = items.find(i => norm(i.nombre)===norm(nombre) && i.lugar===lugar);
     if(existente){
       existente.cantidad += cant;
       alert('Ya lo tenías, se sumó la cantidad ✅');
@@ -101,7 +138,7 @@
       items.push({
         id: Date.now(), nombre, cantidad: cant,
         minimo: +document.getElementById('minimo').value || 0,
-        lugar: document.getElementById('lugar').value,
+        lugar, categoria: document.getElementById('categoria').value,
         vence: document.getElementById('vence').value
       });
     }
@@ -127,8 +164,8 @@
     const enc = items.filter(i => norm(i.nombre).includes(q));
     if(!enc.length){ r.innerHTML = '<span class="no">❌ NO lo tienes. ¡Anótalo para comprar!</span>'; return; }
     r.innerHTML = enc.map(i => i.cantidad>0
-      ? `<div class="si">✅ Sí: ${i.nombre} — ${i.cantidad} en ${i.lugar}</div>`
-      : `<div class="no">❌ ${i.nombre}: se acabó (${i.lugar})</div>`).join('');
+      ? `<div class="si">✅ ${icono(i.categoria)} ${i.nombre}: ${i.cantidad} en ${i.lugar}</div>`
+      : `<div class="no">❌ ${icono(i.categoria)} ${i.nombre}: se acabó (${i.lugar})</div>`).join('');
   }
 
   function estadoVence(f){
@@ -139,14 +176,89 @@
     return `Vence: ${f}`;
   }
 
-  function render(){
-    document.getElementById('tabs').innerHTML = lugares.map(l =>
-      `<button class="${l===filtro?'on':''}" onclick="filtro='${l}';render()">${l}</button>`).join('');
+  // ---------- Lista de compras ----------
+  const sugerido = i => Math.max(1, i.minimo*2 - i.cantidad);
 
-    const vis = items.filter(i => filtro==='Todos' || i.lugar===filtro)
+  function agregarExtra(){
+    const t = document.getElementById('extra').value.trim();
+    if(!t) return;
+    extras.push({id: Date.now(), nombre: t});
+    document.getElementById('extra').value='';
+    guardar();
+  }
+  function toggle(key){
+    marcados = marcados.includes(key) ? marcados.filter(k=>k!==key) : [...marcados, key];
+    guardar();
+  }
+  function quitarExtra(id){
+    extras = extras.filter(e=>e.id!==id);
+    marcados = marcados.filter(k=>k!=='e'+id);
+    guardar();
+  }
+  function yaCompre(){
+    let n = 0;
+    items.forEach(i => {
+      if(marcados.includes('i'+i.id)){ i.cantidad += sugerido(i); n++; }
+    });
+    extras = extras.filter(e => !marcados.includes('e'+e.id));
+    marcados = [];
+    guardar();
+    alert(n ? `Listo, actualicé ${n} producto(s) 🎉` : 'Lista limpiada');
+  }
+  function listaTexto(){
+    let t = '🛒 Lista de compras\n';
+    const faltan = items.filter(i => i.cantidad <= i.minimo);
+    Object.keys(CATS).forEach(c => {
+      const g = faltan.filter(i=>i.categoria===c);
+      if(g.length) t += `\n${CATS[c]} ${c}\n` + g.map(i=>`- ${i.nombre} (x${sugerido(i)})`).join('\n') + '\n';
+    });
+    if(extras.length) t += '\n📦 Extras\n' + extras.map(e=>`- ${e.nombre}`).join('\n');
+    return t;
+  }
+  function copiarLista(){
+    navigator.clipboard.writeText(listaTexto()).then(()=>alert('Lista copiada 📋'));
+  }
+
+  function renderCompras(){
+    const faltan = items.filter(i => i.cantidad <= i.minimo);
+    let html = '';
+    Object.keys(CATS).forEach(c => {
+      const g = faltan.filter(i=>i.categoria===c);
+      if(!g.length) return;
+      html += `<h3>${CATS[c]} ${c}</h3>` + g.map(i => {
+        const k = 'i'+i.id, on = marcados.includes(k);
+        return `<label class="chk ${on?'hecho':''}">
+          <input type="checkbox" ${on?'checked':''} onchange="toggle('${k}')">
+          <div class="info"><div class="nombre">${i.nombre}</div>
+          <div class="meta">Tienes ${i.cantidad} · mínimo ${i.minimo}</div></div>
+          <span class="sug">Comprar ${sugerido(i)}</span></label>`;
+      }).join('');
+    });
+    if(extras.length){
+      html += '<h3>📦 Extras</h3>' + extras.map(e => {
+        const k = 'e'+e.id, on = marcados.includes(k);
+        return `<div class="chk ${on?'hecho':''}">
+          <input type="checkbox" ${on?'checked':''} onchange="toggle('${k}')">
+          <div class="info"><div class="nombre">${e.nombre}</div></div>
+          <button class="del" onclick="quitarExtra(${e.id})">✕</button></div>`;
+      }).join('');
+    }
+    document.getElementById('compras').innerHTML = html || '<p class="meta">Todo en orden 🎉</p>';
+  }
+
+  // ---------- Render general ----------
+  function render(){
+    document.getElementById('tabsLugar').innerHTML = lugares.map(l =>
+      `<button class="${l===fLugar?'on':''}" onclick="fLugar='${l}';render()">${l}</button>`).join('');
+    document.getElementById('tabsCat').innerHTML =
+      ['Todas',...Object.keys(CATS)].map(c =>
+      `<button class="${c===fCat?'on':''}" onclick="fCat='${c}';render()">${c==='Todas'?'Todas':CATS[c]+' '+c}</button>`).join('');
+
+    const vis = items.filter(i => (fLugar==='Todos'||i.lugar===fLugar) && (fCat==='Todas'||i.categoria===fCat))
                      .sort((a,b)=>a.nombre.localeCompare(b.nombre));
     document.getElementById('lista').innerHTML = vis.length ? vis.map(i => `
       <div class="item">
+        <div class="ico">${icono(i.categoria)}</div>
         <div class="info">
           <div class="nombre">${i.nombre}</div>
           <div class="meta">${i.lugar} · mín. ${i.minimo} ${estadoVence(i.vence) ? '· '+estadoVence(i.vence):''}</div>
@@ -157,25 +269,29 @@
           <button onclick="cambiar(${i.id},1)">+</button>
         </div>
         <button class="del" onclick="borrar(${i.id})">🗑</button>
-      </div>`).join('') : '<p class="meta">Aún no hay productos aquí.</p>';
+      </div>`).join('') : '<p class="meta">No hay productos con ese filtro.</p>';
 
-    const faltan = items.filter(i => i.cantidad <= i.minimo);
-    document.getElementById('compras').innerHTML = faltan.length
-      ? faltan.map(i=>`<div class="item"><div class="info"><div class="nombre">🛒 ${i.nombre}</div>
-          <div class="meta">Quedan ${i.cantidad} (mínimo ${i.minimo})</div></div></div>`).join('')
-      : '<p class="meta">Todo en orden 🎉</p>';
+    renderCompras();
     buscar();
   }
 
   function exportar(){
     const a = document.createElement('a');
-    a.href = URL.createObjectURL(new Blob([JSON.stringify(items,null,2)],{type:'application/json'}));
+    a.href = URL.createObjectURL(new Blob([JSON.stringify({items,extras},null,2)],{type:'application/json'}));
     a.download = 'inventario.json'; a.click();
   }
   function importar(e){
     const f = e.target.files[0]; if(!f) return;
     const r = new FileReader();
-    r.onload = () => { try{ items = JSON.parse(r.result); guardar(); alert('Datos importados ✅'); }catch{ alert('Archivo inválido'); } };
+    r.onload = () => {
+      try{
+        const d = JSON.parse(r.result);
+        if(Array.isArray(d)){ items = d; } else { items = d.items || []; extras = d.extras || []; }
+        items.forEach(i => { if(!i.categoria) i.categoria='Otros'; });
+        marcados = [];
+        guardar(); alert('Datos importados ✅');
+      }catch{ alert('Archivo inválido'); }
+    };
     r.readAsText(f);
   }
   render();
